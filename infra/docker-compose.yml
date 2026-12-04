@@ -1,0 +1,55 @@
+# Local development: docker compose -f infra/docker-compose.yml up --build -d
+services:
+  php:
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM php:8.4-apache
+        RUN docker-php-ext-install mysqli pdo_mysql
+    ports:
+      - "127.0.0.1:8181:80"
+    volumes:
+      - ../src:/var/www/html
+    environment:
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_DATABASE: ${MYSQL_DATABASE:-calendar}
+      DB_USERNAME: ${MYSQL_USER:-calendar}
+      DB_PASSWORD: ${MYSQL_PASSWORD:-calendar}
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-calendar}
+      MYSQL_USER: ${MYSQL_USER:-calendar}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-calendar}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  phpunit:
+    profiles: ["test"]
+    build:
+      context: .
+      dockerfile: phpunit.Dockerfile
+    working_dir: /app
+    volumes:
+      - ..:/app
+    environment:
+      COMPOSER_ALLOW_SUPERUSER: "1"
+      COMPOSER_HOME: /tmp/composer
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - composer install --no-interaction --prefer-dist && composer test
+
+volumes:
+  mysql_data:
